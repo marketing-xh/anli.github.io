@@ -2,6 +2,6 @@
  * 绝对不要填写 service_role / secret key，也不要在此硬编码管理员密码。
  */
 window.XINHUO_CONFIG = {
-  supabaseUrl: 'https://amjexjpdokcmooeszepk.supabase.co/rest/v1/',
+  supabaseUrl: 'https://amjexjpdokcmooeszepk.supabase.co',
   publishableKey: 'sb_publishable_SKKb2JqQxM4VjPqfjFHxFg_P49VOIeC'
 };
