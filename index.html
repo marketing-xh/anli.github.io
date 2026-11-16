@@ -17,6 +17,52 @@
 @media(max-width:850px){.sidebar{width:210px;transform:translateX(-110%);transition:transform .22s}.sidebar.on{transform:translateX(0)}.mask.on{display:block;position:fixed;inset:0;background:#1523407d;z-index:24}.layout{margin-left:0;width:100%}.mobile-trigger{display:inline-flex}.topbar{padding:0 16px;height:62px}.main{padding:16px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}.status{display:none}}
 @media(max-width:670px){.hero{padding:19px;min-height:143px}.hero h1{font-size:22px}.hero p{font-size:10.5px}.top-actions .top-import{display:none}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.cover{height:76px}.cover .cover-info{padding:9px}.cover:after{font-size:80px}.card-body{padding:10px}.card-title h3{font-size:13.5px}.card-sub{font-size:9px}.card-bottom{margin-top:10px;padding-top:9px}.metric-value{font-size:17px}.view-case{font-size:9.5px;padding:6px 7px}.ext-link{display:none}.fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fields input{grid-column:span 2}.stats{gap:8px;margin:12px 0 22px}.stat{padding:12px}.stat-value{font-size:21px}.section-head h2{font-size:18px}.section-head p{font-size:10px}.matched{font-size:10px}.filters{padding:12px}.tab{padding:7px 9px;font-size:11px}.section-head{align-items:center}.footer{flex-direction:column}.top-actions{gap:5px}.top-actions .btn{font-size:11px;padding:8px}.form-grid{grid-template-columns:1fr}.field.wide{grid-column:auto}.modal-body{padding:16px}.modal-header{padding:15px 16px}}
 @media(max-width:390px){.cards{grid-template-columns:1fr}.cover{height:88px}.card-body{padding:13px}.card-title h3{font-size:15px}}
+
+/* 修复：新增/编辑案例表单不再把底部保存按钮推到屏幕外。 */
+#formMask { padding: 12px; }
+#formMask .modal {
+  height: min(800px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#formMask .modal-header, #formMask .modal-foot { flex: 0 0 auto; }
+#caseForm { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+#caseForm .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+#caseForm .modal-foot {
+  background: #fff;
+  box-shadow: 0 -5px 20px rgba(25, 39, 63, .07);
+  z-index: 2;
+  padding-bottom: max(15px, env(safe-area-inset-bottom));
+}
+#caseForm #saveBtn { min-height: 41px; }
+@media (max-width: 670px) {
+  #formMask { padding: 0; align-items: stretch; }
+  #formMask .modal { height: 100dvh; max-height: 100dvh; width: 100%; border-radius: 0; }
+  #caseForm .modal-foot { padding: 12px 16px max(12px, env(safe-area-inset-bottom)); }
+  #caseForm .modal-foot .btn { flex: 1 1 0; }
+}
+
+/* 共享自定义平台：在表单中创建，云端保存后全员可用 */
+.platform-picker{display:flex;gap:8px;align-items:stretch}
+.platform-picker select{flex:1;min-width:0}
+.platform-add-btn{flex:0 0 auto;min-height:39px;padding:8px 10px!important;border:1px solid #f7cbb9!important;color:#e96b47!important;background:#fff7f2!important;font-weight:800}
+.platform-add-btn:hover{background:#ffebdf!important}
+.new-platform-panel{margin-top:9px;padding:12px;background:#f8faff;border:1px solid #dce6f5;border-radius:11px}
+.new-platform-panel[hidden]{display:none!important}
+.new-platform-panel label{font-weight:750;color:#53637a;font-size:11px;margin:0 0 7px}
+.new-platform-row{display:flex;align-items:stretch;gap:6px}
+.new-platform-row input{flex:1;min-width:0}
+.new-platform-row .btn{font-size:11px;padding:8px 10px;flex-shrink:0}
+.new-platform-panel small{line-height:1.6}
+@media(max-width:540px){.platform-picker{flex-wrap:wrap}.platform-picker select{flex-basis:100%}.platform-add-btn{flex:1}.new-platform-row{flex-wrap:wrap}.new-platform-row input{flex-basis:100%}.new-platform-row .btn{flex:1}}
 </style>
 </head>
 <body>
@@ -60,7 +106,10 @@
 <div id="drawerMask" class="drawer-mask"></div><aside class="drawer" id="drawer" aria-label="案例详情" role="dialog"><div id="drawerInner"></div></aside>
 <div id="formMask" class="modal-mask" role="dialog" aria-label="新增或编辑案例"><div class="modal"><div class="modal-header"><div><h3 id="formTitle">新增案例</h3><p>保存成功后，云端案例库将同步更新。</p></div><button class="close" data-close="form" aria-label="关闭">×</button></div>
 <form id="caseForm"><div class="modal-body"><input id="caseId" type="hidden"><div class="form-grid">
-<div class="field"><label>账号名称 *</label><input id="caseName" maxlength="90" required placeholder="例如：珠宝包装工厂"></div><div class="field"><label>平台 *</label><select id="casePlatform" required><option>Instagram</option><option>Facebook</option><option>TikTok</option><option>YouTube</option><option>LinkedIn</option><option>小红书</option><option>X</option><option>Reddit</option><option>独立站</option><option>谷歌地图</option><option>其他</option></select></div>
+<div class="field"><label>账号名称 *</label><input id="caseName" maxlength="90" required placeholder="例如：珠宝包装工厂"></div>
+<div class="field platform-field"><label for="casePlatform">平台 *</label><div class="platform-picker"><select id="casePlatform" required aria-label="选择案例平台"><option>Instagram</option><option>Facebook</option><option>TikTok</option><option>YouTube</option><option>LinkedIn</option><option>小红书</option><option>X</option><option>Reddit</option><option>独立站</option><option>谷歌地图</option><option>其他</option></select><button type="button" class="btn platform-add-btn" id="openPlatformAdd" aria-expanded="false" aria-controls="newPlatformPanel">＋ 新增平台</button></div>
+<div id="newPlatformPanel" class="new-platform-panel" hidden><label for="newPlatformName">添加自定义平台</label><div class="new-platform-row"><input type="text" id="newPlatformName" maxlength="40" placeholder="例如：抖音、视频号、快手" autocomplete="off"><button type="button" class="btn primary" id="confirmPlatformAdd">保存平台</button><button type="button" class="btn" id="cancelPlatformAdd">取消</button></div><small>管理员保存后，该平台会出现在所有同事的筛选栏和案例表单中。</small></div>
+</div>
 <div class="field"><label>所属行业 *</label><input id="caseIndustry" list="industrySuggestions" maxlength="60" required placeholder="如：汽车、餐饮、珠宝包装"><datalist id="industrySuggestions"></datalist></div><div class="field"><label>地区</label><input id="caseRegion" maxlength="55" placeholder="如：美国、香港"></div>
 <div class="field"><label>目标客户</label><select id="caseAudience"><option value="B2C">C端 / B2C</option><option value="B2B">B端 / B2B</option><option value="B2B+B2C">B端＋C端</option><option value="未标注">待补充</option></select></div><div class="field"><label>粉丝数量</label><input id="caseFollowers" placeholder="如：39000 或 3.9万"></div>
 <div class="field wide" id="ratingField" style="display:none"><label>谷歌地图评分</label><input id="caseRating" placeholder="如：4.8分"></div><div class="field wide"><label>原账号链接</label><input id="caseUrl" placeholder="https://www.instagram.com/xxxx/"></div>
@@ -71,8 +120,8 @@
 <div class="modal-mask" id="authMask" role="dialog" aria-label="管理员登录"><div class="modal small"><div class="modal-header"><div><h3>管理员登录</h3><p>仅授权人员可以新增、编辑、删除案例。</p></div><button class="close" data-close="auth" aria-label="关闭">×</button></div><form id="authForm"><div class="modal-body"><div class="login-help" id="authHelp">使用 Supabase 中为管理员创建的账号登录。</div><div class="field" style="margin-bottom:13px"><label>邮箱</label><input required type="email" id="adminEmail" autocomplete="username" placeholder="admin@example.com"></div><div class="field"><label>密码</label><input required type="password" id="adminPassword" autocomplete="current-password" placeholder="请输入密码"></div></div><div class="modal-foot"><button type="button" class="btn" data-close="auth">取消</button><button type="submit" class="btn primary" id="loginSubmit">登录</button></div></form></div></div>
 <div class="toast-area" id="toastArea" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=xh-20261116-2"></script>
+<script src="config.js?v=xh-platforms-20261116-v3"></script>
 <script src="seed-data.js"></script>
-<script src="app.js?v=xh-20261116-2"></script>
+<script src="app.js?v=xh-platforms-20261116-v3"></script>
 </body>
 </html>
