@@ -63,9 +63,37 @@
 .new-platform-row .btn{font-size:11px;padding:8px 10px;flex-shrink:0}
 .new-platform-panel small{line-height:1.6}
 @media(max-width:540px){.platform-picker{flex-wrap:wrap}.platform-picker select{flex-basis:100%}.platform-add-btn{flex:1}.new-platform-row{flex-wrap:wrap}.new-platform-row input{flex-basis:100%}.new-platform-row .btn{flex:1}}
+
+/* 员工审批权限系统：先锁定内容，登录获批后才显示案例页面 */
+[hidden]{display:none!important}
+body.access-locked .shell{display:none!important}
+body:not(.access-locked) .access-gate{display:none!important}
+.access-gate{min-height:100vh;display:flex;align-items:stretch;background:#f4f6fb}
+.access-layout{max-width:1130px;width:100%;min-height:min(700px,92vh);margin:auto;display:grid;grid-template-columns:1fr 1fr;overflow:hidden;border-radius:24px;background:white;box-shadow:0 28px 65px #172b4920}
+.access-intro{display:flex;flex-direction:column;padding:56px 47px;color:white;background:radial-gradient(circle at 92% 5%,#37577f,transparent 47%),linear-gradient(145deg,#111d34,#243d60)}
+.access-brand{font-size:21px;font-weight:900;letter-spacing:1px;color:#ff9d7e}.access-kicker{font-size:11px;font-weight:750;letter-spacing:3px;color:#fcba96;margin-top:auto}.access-intro h1{font-size:43px;line-height:1.2;margin:14px 0 18px}.access-intro p{color:#d0dbea;line-height:1.8;margin:0}.access-help{margin:38px 0;color:#acc3e1;line-height:1.8;border-left:3px solid #ff986d;padding-left:14px}.access-copyright{font-size:12px;color:#8da4c5;margin-top:auto}
+.access-main{display:flex;align-items:center;justify-content:center;padding:40px 38px}.access-card{width:100%;max-width:430px}.access-card-top{text-align:center;margin-bottom:28px}.access-card-top h2{font-size:25px;margin:12px 0 6px}.access-card-top p{font-size:13px;color:#8c98ac;margin:0}.access-lock-icon{display:inline-flex;width:48px;height:48px;border-radius:15px;background:#fff1eb;color:#fb764e;align-items:center;justify-content:center;font-size:24px}.gate-switch{display:grid;grid-template-columns:1fr 1fr;gap:7px;background:#f2f5f9;padding:5px;border-radius:12px;margin-bottom:19px}.gate-tab{border:0;border-radius:8px;background:transparent;padding:11px 7px;color:#8490a4;font-weight:700}.gate-tab.selected{color:#283955;background:white;box-shadow:0 2px 10px #23375511}.gate-panel label{display:block;color:#495c76;font-size:12px;font-weight:750;margin:13px 0 0}.gate-panel input,.gate-panel textarea{width:100%;border:1px solid #dfe6f0;border-radius:9px;padding:11px 12px;background:white;outline:none;display:block;margin-top:7px;font-size:13px;resize:vertical}.gate-panel input:focus,.gate-panel textarea:focus{border-color:#8aaffb;box-shadow:0 0 0 3px #9ac5ff30}.gate-submit{width:100%;margin-top:22px;min-height:44px}.gate-secondary{margin-top:12px}.gate-footnote{font-size:11px;color:#8a97a9;line-height:1.8;margin-top:25px}.gate-state{text-align:center;border:1px solid #eef0f5;border-radius:12px;padding:25px 15px}.gate-state h3{font-size:18px;margin:9px 0}.gate-state p{color:#728399;margin:0 0 13px}.gate-status-dot{color:#ed9a61;font-size:28px}
+.access-admin-modal{width:min(780px,94vw);max-height:88vh;display:flex;flex-direction:column}.access-admin-modal .modal-body{overflow-y:auto;min-height:180px;flex:1}.access-approval-filter{display:flex;align-items:center;gap:10px;margin-bottom:15px;flex-wrap:wrap}.access-approval-filter select{border:1px solid #e3e7ef;border-radius:8px;padding:9px 12px;background:white}.access-approval-filter span{margin-left:auto;color:#8b98ac}.approval-rows{display:grid;gap:10px}.approval-row{padding:15px;border-radius:11px;border:1px solid #e4eaf1;background:#fcfdff}.approval-row-header{display:flex;justify-content:space-between;align-items:center;gap:12px}.approval-row-header strong{font-size:15px}.approval-sub{font-size:12px;color:#8291a6;margin-top:5px}.approval-reason{font-size:12px;color:#4f6079;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}.approval-controls{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}.approval-tag{font-size:11px;border-radius:7px;padding:4px 8px;color:#9a6c39;background:#fff3e5}.approval-tag.approved{color:#297d56;background:#ebf8ef}.approval-tag.revoked,.approval-tag.rejected{color:#b45454;background:#fff0f0}
+@media(max-width:820px){.access-layout{min-height:100vh;grid-template-columns:1fr;border-radius:0}.access-intro{padding:22px 25px}.access-intro h1{font-size:26px;margin:10px 0 4px}.access-intro .access-help,.access-intro .access-copyright{display:none}.access-kicker{display:none}.access-main{padding:22px 21px 38px}.access-card-top{margin-bottom:18px}.access-gate{display:block}}
+
 </style>
 </head>
-<body>
+<body class="access-locked">
+<div id="accessGate" class="access-gate" role="main">
+ <div class="access-layout">
+  <aside class="access-intro"><div class="access-brand">XH. &nbsp; 鑫火智汇</div><div class="access-kicker">XINHUO · INTERNAL CASE LIBRARY</div><h1>内部运营案例库</h1><p>员工申请 · 管理员审批 · 获批后查看案例</p><div class="access-help">仅限获得授权的员工访问。管理员可随时撤销离职人员权限。</div><div class="access-copyright">厦门鑫火智汇网络科技有限公司</div></aside>
+  <div class="access-main">
+   <div class="access-card"><div class="access-card-top"><span class="access-lock-icon">◆</span><h2 id="gateTitle">申请访问权限</h2><p id="gateInfo">请先登录，未经审批不会显示任何案例。</p></div>
+    <div class="gate-switch" id="gateSwitch"><button type="button" class="gate-tab selected" id="gateLoginTab">已有账号登录</button><button type="button" class="gate-tab" id="gateRegisterTab">首次注册申请</button></div>
+    <form class="gate-panel" id="gateLoginForm"><label>登录邮箱<input id="gateLoginEmail" type="email" required autocomplete="username" placeholder="企业邮箱或常用邮箱"></label><label>登录密码<input id="gateLoginPassword" type="password" required autocomplete="current-password" placeholder="请输入账号密码"></label><button class="btn primary gate-submit" type="submit">登录并检查权限</button></form>
+    <form class="gate-panel" id="gateRegisterForm" hidden><label>姓名<input id="gateRegisterName" maxlength="80" required placeholder="请填写真实姓名"></label><label>公司 / 部门<input id="gateRegisterDepartment" maxlength="100" placeholder="例如：销售一部"></label><label>邮箱<input id="gateRegisterEmail" type="email" required autocomplete="email" placeholder="用于登录和接收确认邮件"></label><label>设置密码<input id="gateRegisterPassword" type="password" minlength="8" required autocomplete="new-password" placeholder="至少8位，请勿使用弱密码"></label><label>申请原因<textarea id="gateRegisterReason" maxlength="1000" rows="2" placeholder="例如：查询汽车行业社媒案例"></textarea></label><button class="btn primary gate-submit" type="submit">注册并提交申请</button></form>
+    <form class="gate-panel" id="gateApplyForm" hidden><label>姓名<input id="gateApplyName" maxlength="80" required></label><label>公司 / 部门<input id="gateApplyDepartment" maxlength="100"></label><label>申请原因<textarea id="gateApplyReason" maxlength="1000" rows="3"></textarea></label><button class="btn primary gate-submit" type="submit" id="gateApplySubmit">提交访问申请</button><button class="btn gate-secondary" id="gateApplyLogout" type="button">退出当前账号</button></form>
+    <div class="gate-panel gate-state" id="gateStatusPanel" hidden><div class="gate-status-dot" id="gateStatusDot">●</div><h3 id="gateStatusTitle">申请已提交</h3><p id="gateStatusDetail">请等待管理员审批。</p><button class="btn gate-secondary" id="gateStatusRetry" type="button" hidden>重新提交申请</button><button class="btn gate-secondary" id="gateStatusLogin" type="button">返回登录</button><button class="btn gate-secondary" id="gateStatusLogout" type="button">退出当前账号</button></div>
+    <p class="gate-footnote">申请通过后长期有效；离职或授权被撤销后，重新进入必须再次申请。</p>
+   </div>
+  </div>
+ </div>
+</div>
 <div class="shell">
  <div class="mask" id="sidebarMask"></div>
  <aside class="sidebar" id="sidebar">
@@ -82,7 +110,7 @@
  </aside>
  <div class="layout">
   <header class="topbar"><div style="display:flex;align-items:center;gap:9px"><button class="btn mobile-trigger" id="menuBtn" aria-label="打开菜单">☰</button><div class="bread">工作台&nbsp; / &nbsp;<strong>运营案例库</strong></div></div>
-   <div class="top-actions"><span class="status demo" id="syncStatus">共享未配置</span><button class="btn" id="authBtn">管理员登录</button><button class="btn top-import" id="importTop">批量导入</button><button class="btn primary" id="addTop">＋ 新增案例</button></div>
+   <div class="top-actions"><span class="status demo" id="syncStatus">共享未配置</span><button class="btn" id="accessManageBtn" hidden>权限管理</button><button class="btn" id="authBtn">退出登录</button><button class="btn top-import" id="importTop">批量导入</button><button class="btn primary" id="addTop">＋ 新增案例</button></div>
   </header>
   <main class="main">
    <section class="hero"><div><div class="eyebrow">XINHUO · CASE LIBRARY</div><h1>发现优质账号，找到行业灵感。</h1><p>平台筛选 · 行业分类 · 地区匹配 · 案例详情<br>用更清晰的案例资料，提升每一次商务沟通效率。</p></div><div class="hero-mark">XH.</div></section>
@@ -118,10 +146,11 @@
 </div></div><div class="modal-foot"><button type="button" class="btn" data-close="form">取消</button><button type="submit" class="btn primary" id="saveBtn">保存到共享案例库</button></div></form></div></div>
 <div class="modal-mask" id="importMask" role="dialog" aria-label="批量导入"><div class="modal small"><div class="modal-header"><div><h3>批量导入案例</h3><p>管理员导入后，所有访问者同步可见。</p></div><button class="close" data-close="import" aria-label="关闭">×</button></div><div class="modal-body"><label class="upload-drop" id="uploadZone"><strong>点击选择 CSV / JSON 文件</strong>支持 Excel 另存为 CSV UTF-8，以及案例 JSON 文件<input hidden type="file" id="importFile" accept=".csv,.json,text/csv,application/json"></label><div class="preview-line" id="importPreview"></div><div class="import-help">相同平台、同一链接的案例会自动合并，避免重复；新增或修改将在云端保存。<br><button id="templateBtn" type="button" class="btn text" style="padding:8px 0;color:#f17751">↓ 下载 CSV 导入模板</button></div></div><div class="modal-foot"><button class="btn" data-close="import">取消</button><button class="btn primary" id="confirmImport" disabled>确认并同步</button></div></div></div>
 <div class="modal-mask" id="authMask" role="dialog" aria-label="管理员登录"><div class="modal small"><div class="modal-header"><div><h3>管理员登录</h3><p>仅授权人员可以新增、编辑、删除案例。</p></div><button class="close" data-close="auth" aria-label="关闭">×</button></div><form id="authForm"><div class="modal-body"><div class="login-help" id="authHelp">使用 Supabase 中为管理员创建的账号登录。</div><div class="field" style="margin-bottom:13px"><label>邮箱</label><input required type="email" id="adminEmail" autocomplete="username" placeholder="admin@example.com"></div><div class="field"><label>密码</label><input required type="password" id="adminPassword" autocomplete="current-password" placeholder="请输入密码"></div></div><div class="modal-foot"><button type="button" class="btn" data-close="auth">取消</button><button type="submit" class="btn primary" id="loginSubmit">登录</button></div></form></div></div>
+<div class="modal-mask" id="accessManageMask" role="dialog" aria-label="权限申请审批" aria-modal="true"><div class="modal access-admin-modal"><div class="modal-header"><div><h3>员工访问审批</h3><p>审批一次长期有效；离职点击“撤销权限”，之后员工须重新申请。</p></div><button class="close" data-close="accessManage" aria-label="关闭">×</button></div><div class="modal-body"><div class="access-approval-filter"><select id="approvalFilter" aria-label="筛选申请状态"><option value="all">全部申请</option><option value="pending">待审核</option><option value="approved">已授权</option><option value="rejected">已拒绝</option><option value="revoked">已撤销</option></select><button class="btn" type="button" id="approvalRefresh">刷新申请</button><span id="approvalCount">—</span></div><div id="approvalRows" class="approval-rows">正在读取申请列表…</div></div><div class="modal-foot"><button class="btn" data-close="accessManage">关闭</button></div></div></div>
 <div class="toast-area" id="toastArea" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=xh-platforms-20261116-v3"></script>
-<script src="seed-data.js"></script>
-<script src="app.js?v=xh-platforms-20261116-v3"></script>
+<script src="config.js?v=xh-access-20261210-v1"></script>
+
+<script src="app.js?v=xh-access-20261210-v1"></script>
 </body>
 </html>

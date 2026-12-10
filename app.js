@@ -7,7 +7,7 @@ const icon={heart:'<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.
 const svg=(name,size=16)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true">${icon[name]||icon.layers}</svg>`;
 const palette={Instagram:['#bd3188','#f27a65'],Facebook:['#2262d0','#70a4ff'],TikTok:['#19243a','#456080'],YouTube:['#c3324f','#f47a68'],LinkedIn:['#13669c','#4c9cc6'],小红书:['#d5404d','#fa8f85'],X:['#242a36','#687789'],Reddit:['#e5682b','#ffaa75'],独立站:['#236c78','#64b3b3'],谷歌地图:['#21885c','#79bbaa'],其他:['#657b92','#abb9ce']};
 const platforms=['全部','Instagram','Facebook','TikTok','YouTube','LinkedIn','小红书','X','Reddit','独立站','谷歌地图','其他'];
-let customPlatforms=[]; // 持久化在 public.case_platforms，所有访客共享；未使用的自定义平台也展示。
+let customPlatforms=[]; // 仅授权用户共享查看。
 let platformCatalogReady=false;
 // 接受标准 Project URL，也兼容 Supabase 面板提供的 /rest/v1 链接。
 // 使用 URL 解析而不是严格字符串正则，以防尾部斜杠、路径或空格导致误判。
@@ -23,8 +23,9 @@ function canonicalSupabaseUrl(raw){
 }
 const cfg={supabaseUrl:canonicalSupabaseUrl(rawConfig.supabaseUrl),publishableKey:String(rawConfig.publishableKey??'').trim()};
 const configured=Boolean(cfg.supabaseUrl&&cfg.publishableKey);
-const seed=(window.XINHUO_INITIAL_CASES||[]).filter(x=>x.name!=='老王来了');
+const seed=[]; // 内部案例一律由获得授权的用户从数据库读取。
 let cloud=null, connected=false, isAdmin=false, syncLoading=false, records=[], view='all', activePlatform='全部', visible=24, drawerId='', editingImage='', importRows=[], realtime=null, authUser=null;
+let accessGranted=false, currentRequest=null, currentGate='login', accessEpoch=0, checkingAccess=false, applications=[];
 const FAVORITES_KEY='xinhuo_shared_case_favorites_v1';
 const favs=()=>{try{return new Set(JSON.parse(localStorage.getItem(FAVORITES_KEY))||[])}catch{return new Set()}};
 let favoriteIds=favs();
@@ -37,7 +38,7 @@ const metricLabel=r=>r.platform==='谷歌地图'?'谷歌地图评分':r.platform
 function toast(msg,isError=false){const n=document.createElement('div');n.className='toast'+(isError?' error':'');n.textContent=msg;$('toastArea').appendChild(n);setTimeout(()=>n.remove(),4200)}
 function notice(message){$('cloudNotice').textContent=message;$('cloudNotice').classList.toggle('visible',!!message)}
 function status(text,type){$('syncStatus').textContent=text;$('syncStatus').classList.toggle('demo',type==='demo')}
-function setRole(){ $('authBtn').textContent=isAdmin?'退出管理员':'管理员登录';$('authBtn').title=isAdmin?'退出当前管理员账号':'登录后管理云端案例';if(!configured)status('共享未配置','demo');else if(!connected)status('云端不可用','demo');else status(isAdmin?'管理员 · 已连接':'云端已同步','connected') }
+function setRole(){ $('authBtn').textContent='退出登录';$('authBtn').title='退出当前账号';$('accessManageBtn').hidden=!isAdmin;for(const id of ['addTop','importTop','sideImport'])$(id).hidden=!isAdmin;document.querySelectorAll('[data-view="manage"]').forEach(el=>el.hidden=!isAdmin);if(!configured)status('配置未完成','demo');else if(!accessGranted)status('尚未授权','demo');else if(!connected)status('正在同步','demo');else status(isAdmin?'管理员 · 已连接':'云端已同步','connected') }
 function useData(items){records=items.filter(c=>c.name!=='老王来了').map(norm);render()}
 function fillSelect(id,values,allLabel){const sel=$(id),old=sel.value;sel.innerHTML='';sel.add(new Option(allLabel,''));[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN')).forEach(v=>sel.add(new Option(v,v)));sel.value=[...sel.options].some(o=>o.value===old)?old:''}
 function counts(){const all=records.length, b=records.filter(c=>c.audience.includes('B2B')).length;$('statTotal').textContent=all;$('statPlatforms').textContent=new Set([...records.map(c=>c.platform),...customPlatforms]).size;$('statIndustries').textContent=new Set(records.map(c=>c.industry)).size;$('statB2B').textContent=b;$('navCount').textContent=all;$('favCount').textContent=records.filter(c=>favoriteIds.has(c.id)).length}
@@ -50,16 +51,16 @@ function card(r,index){const colors=palette[r.platform]||palette.其他, url=saf
 function render(){counts();refreshPlatformOptions();fillSelect('industry',records.map(c=>c.industry),'全部行业');fillSelect('region',records.map(c=>c.region),'全部地区');$('industrySuggestions').innerHTML=[...new Set(records.map(c=>c.industry))].filter(Boolean).map(x=>`<option value="${escapeHTML(x)}"></option>`).join('');renderTabs();const list=getFiltered();$('matched').textContent=list.length;$('cards').innerHTML=list.slice(0,visible).map((r,i)=>card(r,i)).join('');$('moreBtn').style.display=list.length>visible?'block':'none';$('moreBtn').textContent=`查看更多案例（剩余 ${Math.max(0,list.length-visible)}）`;$('empty').style.display=list.length?'none':'block';$('sectionTitle').textContent=view==='favorites'?'我的收藏案例':view==='manage'?'案例管理':'探索行业案例';document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view))}
 function reset(){activePlatform='全部';visible=24;for(const k of ['search','industry','region','audience','followers'])$(k).value='';$('sort').value='original';render()}
 function showDrawer(id){const r=records.find(x=>x.id===id);if(!r)return;drawerId=id;const colors=palette[r.platform]||palette.其他;const tags=r.keywords.split(/[,，、;；]/).map(x=>x.trim()).filter(Boolean);const url=safeHref(r.url);
-$('drawerInner').innerHTML=`<div class="drawer-cover" style="--c1:${colors[0]};--c2:${colors[1]}"><div><div class="eyebrow" style="color:#ffe0cb">XINHUO · CASE DETAILS</div><h2>${escapeHTML(r.name)}</h2></div><button class="close" data-action="close">×</button></div><div class="drawer-content"><div class="pill-row"><span class="pill hot">${escapeHTML(r.platform)}</span><span class="pill">${escapeHTML(r.industry)}</span><span class="pill">${escapeHTML(r.region||'未记录地区')}</span><span class="pill">${escapeHTML(r.audience)}</span></div><div class="feature-box"><div><span>${escapeHTML(metricLabel(r))}</span><strong>${escapeHTML(textMetric(r))}</strong></div><span>非实时数据</span></div><div class="feature-section"><h4>账号内容特点</h4><p class="${r.features?'':'muted'}">${escapeHTML(r.features||'尚未补充内容分析。')}</p></div><div class="feature-section"><h4>值得借鉴的地方</h4><p class="${r.lessons?'':'muted'}">${escapeHTML(r.lessons||'尚未补充运营观察。')}</p></div>${tags.length?`<div class="feature-section"><h4>关键词标签</h4><div class="pill-row">${tags.map(x=>`<span class="pill">${escapeHTML(x)}</span>`).join('')}</div></div>`:''}<div class="feature-section"><h4>原账号链接</h4><p class="case-url">${escapeHTML(url||'暂无有效链接')}</p></div><div class="drawer-actions">${url?`<a class="btn primary" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${svg('ext')} 打开原账号</a>`:''}<button class="btn" data-action="edit" data-id="${escapeHTML(r.id)}">${svg('layers')} 编辑案例</button><button class="btn" data-action="favorite" data-id="${escapeHTML(r.id)}">${svg('heart')} ${favoriteIds.has(r.id)?'取消收藏':'收藏'}</button>${isAdmin?`<button class="btn danger" data-action="delete" data-id="${escapeHTML(r.id)}">${svg('trash')} 删除</button>`:''}</div></div>`;$('drawerMask').classList.add('on');$('drawer').classList.add('on');document.body.style.overflow='hidden'}
+$('drawerInner').innerHTML=`<div class="drawer-cover" style="--c1:${colors[0]};--c2:${colors[1]}"><div><div class="eyebrow" style="color:#ffe0cb">XINHUO · CASE DETAILS</div><h2>${escapeHTML(r.name)}</h2></div><button class="close" data-action="close">×</button></div><div class="drawer-content"><div class="pill-row"><span class="pill hot">${escapeHTML(r.platform)}</span><span class="pill">${escapeHTML(r.industry)}</span><span class="pill">${escapeHTML(r.region||'未记录地区')}</span><span class="pill">${escapeHTML(r.audience)}</span></div><div class="feature-box"><div><span>${escapeHTML(metricLabel(r))}</span><strong>${escapeHTML(textMetric(r))}</strong></div><span>非实时数据</span></div><div class="feature-section"><h4>账号内容特点</h4><p class="${r.features?'':'muted'}">${escapeHTML(r.features||'尚未补充内容分析。')}</p></div><div class="feature-section"><h4>值得借鉴的地方</h4><p class="${r.lessons?'':'muted'}">${escapeHTML(r.lessons||'尚未补充运营观察。')}</p></div>${tags.length?`<div class="feature-section"><h4>关键词标签</h4><div class="pill-row">${tags.map(x=>`<span class="pill">${escapeHTML(x)}</span>`).join('')}</div></div>`:''}<div class="feature-section"><h4>原账号链接</h4><p class="case-url">${escapeHTML(url||'暂无有效链接')}</p></div><div class="drawer-actions">${url?`<a class="btn primary" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${svg('ext')} 打开原账号</a>`:''}${isAdmin?`<button class="btn" data-action="edit" data-id="${escapeHTML(r.id)}">${svg('layers')} 编辑案例</button>`:''}<button class="btn" data-action="favorite" data-id="${escapeHTML(r.id)}">${svg('heart')} ${favoriteIds.has(r.id)?'取消收藏':'收藏'}</button>${isAdmin?`<button class="btn danger" data-action="delete" data-id="${escapeHTML(r.id)}">${svg('trash')} 删除</button>`:''}</div></div>`;$('drawerMask').classList.add('on');$('drawer').classList.add('on');document.body.style.overflow='hidden'}
 function closeDrawer(){drawerId='';$('drawerMask').classList.remove('on');$('drawer').classList.remove('on');document.body.style.overflow=''}
 function openModal(id){$(id+'Mask').classList.add('on');document.body.style.overflow='hidden'}
 function closeModal(id){$(id+'Mask').classList.remove('on');document.body.style.overflow=''}
-function requireAdmin(){if(isAdmin&&connected)return true;if(!configured){toast('尚未接入共享数据库：请先按 README 配置 Supabase。',true);return false}if(!connected){toast('云端连接不可用，请检查 Supabase 配置及网络。',true);return false}openModal('auth');toast('请使用管理员账号登录后再操作');return false}
+function requireAdmin(){if(isAdmin&&connected&&accessGranted)return true;toast('仅已授权的管理员可以操作',true);return false}
 function openForm(id=''){if(!requireAdmin())return;const r=records.find(x=>x.id===id);closePlatformAdd();closeDrawer();refreshPlatformOptions(r?.platform||'Instagram');$('formTitle').textContent=r?'编辑案例':'新增案例';$('caseForm').reset();$('caseId').value=r?.id||'';for(const [control,key] of [['caseName','name'],['casePlatform','platform'],['caseIndustry','industry'],['caseRegion','region'],['caseAudience','audience'],['caseFollowers','followers'],['caseRating','rating'],['caseUrl','url'],['caseKeywords','keywords'],['caseFeatures','features'],['caseLessons','lessons']])$(control).value=r?.[key]??(control==='casePlatform'?'Instagram':control==='caseAudience'?'B2C':'');editingImage=r?.image||'';$('caseImage').value='';$('imageHint').textContent=editingImage?'已有封面图片，可重新上传替换。':'';toggleRating();openModal('form')}
 function toggleRating(){$('ratingField').style.display=$('casePlatform').value==='谷歌地图'?'block':'none'}
 function closePlatformAdd(){$('newPlatformPanel').hidden=true;$('openPlatformAdd').setAttribute('aria-expanded','false');$('newPlatformName').value=''}
 function openPlatformAdd(){if(!requireAdmin())return;$('newPlatformPanel').hidden=false;$('openPlatformAdd').setAttribute('aria-expanded','true');$('newPlatformName').focus();$('newPlatformPanel').scrollIntoView({block:'nearest',behavior:'smooth'})}
-async function loadPlatforms(showError=false){if(!cloud)return;try{const {data,error}=await cloud.from('case_platforms').select('name').order('name',{ascending:true}).limit(1000);if(error)throw error;platformCatalogReady=true;customPlatforms=(data||[]).map(row=>String(row.name||'').trim()).filter(Boolean);render()}catch(err){platformCatalogReady=false;if(showError)toast('自定义平台云端列表读取失败，请先运行升级包中的 SQL：'+(err.message||err),true);console.warn('平台列表暂不可用；案例主功能仍可正常使用',err)}}
+async function loadPlatforms(showError=false){if(!cloud||!accessGranted)return;try{const {data,error}=await cloud.from('case_platforms').select('name').order('name',{ascending:true}).limit(1000);if(error)throw error;platformCatalogReady=true;customPlatforms=(data||[]).map(row=>String(row.name||'').trim()).filter(Boolean);render()}catch(err){platformCatalogReady=false;if(showError)toast('自定义平台云端列表读取失败，请先运行升级包中的 SQL：'+(err.message||err),true);console.warn('平台列表暂不可用；案例主功能仍可正常使用',err)}}
 async function addPlatform(){if(!requireAdmin())return;const name=$('newPlatformName').value.trim().replace(/\s+/g,' ');if(!name||name.length>40||/[<>\u0000-\u001f]/.test(name))return toast('平台名称为1–40个字符，不能含特殊控制字符或尖括号',true);if(name==='全部')return toast('“全部”是筛选项，不能用作平台名称',true);const existing=availablePlatforms().find(p=>p.toLocaleLowerCase()===name.toLocaleLowerCase());if(existing){refreshPlatformOptions(existing);closePlatformAdd();toast('平台“'+existing+'”已存在，已自动选中');return}if(!platformCatalogReady){await loadPlatforms(true);if(!platformCatalogReady)return}const btn=$('confirmPlatformAdd');btn.disabled=true;btn.textContent='保存中…';try{const {error}=await cloud.from('case_platforms').insert({name});if(error){if(error.code==='23505'){await loadPlatforms(false);const dup=availablePlatforms().find(p=>p.toLocaleLowerCase()===name.toLocaleLowerCase())||name;refreshPlatformOptions(dup);closePlatformAdd();toast('此平台已经存在，已选中');return}throw error}customPlatforms=[...new Set([...customPlatforms,name])];refreshPlatformOptions(name);closePlatformAdd();render();refreshPlatformOptions(name);toast('“'+name+'”已保存到云端，其他同事可直接使用')}catch(err){toast('新增平台失败：'+(err.message||err),true)}finally{btn.disabled=false;btn.textContent='保存平台'}}
 async function imgToData(file){if(file.size>12*1024*1024)throw Error('图片文件过大，请选用小于 12 MB 的图片');return new Promise((resolve,reject)=>{const rd=new FileReader();rd.onerror=()=>reject(Error('图片读取失败'));rd.onload=()=>{const img=new Image();img.onerror=()=>reject(Error('图片不受支持'));img.onload=()=>{const sc=Math.min(1,800/Math.max(img.width,img.height));const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(img.width*sc));cv.height=Math.max(1,Math.round(img.height*sc));cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);resolve(cv.toDataURL('image/jpeg',.65))};img.src=rd.result};rd.readAsDataURL(file)})}
 function cleanPayload(r){const payload={...r};delete payload.favorite;return payload}
@@ -67,11 +68,144 @@ async function saveForm(event){event.preventDefault();if(!requireAdmin())return;
 async function removeCase(id){if(!requireAdmin())return;const r=records.find(x=>x.id===id);if(!r||!confirm(`确定删除「${r.name}」吗？此操作会从共享库中删除，对所有人立即生效。`))return;try{const {error}=await cloud.from('cases').delete().eq('id',id);if(error)throw error;closeDrawer();await loadCloud(false);toast('案例已从共享库删除')}catch(err){toast('删除失败：'+err.message,true)}}
 function toggleFavorite(id){if(favoriteIds.has(id))favoriteIds.delete(id);else favoriteIds.add(id);try{localStorage.setItem(FAVORITES_KEY,JSON.stringify([...favoriteIds]))}catch{}render();if(drawerId===id)showDrawer(id)}
 async function checkAdmin(){if(!cloud)return;try{const {data:{user},error}=await cloud.auth.getUser();if(error||!user){isAdmin=false;authUser=null;setRole();return}authUser=user;const res=await cloud.from('case_admins').select('user_id').eq('user_id',user.id).maybeSingle();isAdmin=!res.error&&!!res.data;setRole()}catch{isAdmin=false;setRole()}}
-async function login(event){event.preventDefault();if(!cloud)return;const btn=$('loginSubmit');btn.disabled=true;btn.textContent='登录中…';try{const {data,error}=await cloud.auth.signInWithPassword({email:$('adminEmail').value.trim(),password:$('adminPassword').value});if(error)throw error;await checkAdmin();if(!isAdmin){await cloud.auth.signOut();throw Error('当前账号尚未被加入 case_admins 管理员名单')}closeModal('auth');$('adminPassword').value='';toast('管理员已登录，可直接维护共享案例')}catch(err){toast('登录失败：'+err.message,true)}finally{btn.disabled=false;btn.textContent='登录'}}
-async function authClick(){if(isAdmin&&cloud){await cloud.auth.signOut();isAdmin=false;authUser=null;setRole();toast('已退出管理员身份');return}if(!configured)return toast('先在 config.js 中填写 Supabase 项目 URL 和 Publishable Key',true);if(!connected)return toast('无法连接云端数据库，请检查配置',true);openModal('auth')}
-let loadTicket=0;
-async function loadCloud(showError=true){if(!cloud||syncLoading)return;syncLoading=true;const ticket=++loadTicket;try{const {data,error}=await cloud.from('cases').select('id,payload,updated_at').order('id',{ascending:true}).limit(3000);if(error)throw error;connected=true;notice('');if(ticket===loadTicket)useData((data||[]).map(row=>({...row.payload,id:row.id,updatedAt:row.updated_at||row.payload.updatedAt})));setRole()}catch(err){connected=false;setRole();notice('共享数据库暂不可用，目前展示的是预览数据；请管理员检查连接。');if(!records.length)useData(seed);if(showError)toast('无法读取共享数据：'+err.message,true)}finally{syncLoading=false}}
-function subscribeChanges(){if(!cloud)return;try{realtime=cloud.channel('xinhuo-cases-shared').on('postgres_changes',{event:'*',schema:'public',table:'cases'},()=>{loadCloud(false)}).on('postgres_changes',{event:'*',schema:'public',table:'case_platforms'},()=>{loadPlatforms(false)}).subscribe()}catch(e){console.warn('实时订阅不可用，仍会定时同步',e)}}
+
+// 读取权限和数据一律在登录后进行，数据库 RLS 再做最终授权。
+function showGate(mode='login', message=''){
+ currentGate=mode; document.body.classList.add('access-locked');$('accessGate').hidden=false;
+ $('gateLoginForm').hidden=mode!=='login';$('gateRegisterForm').hidden=mode!=='register';
+ $('gateApplyForm').hidden=mode!=='apply';$('gateStatusPanel').hidden=mode!=='status';
+ $('gateSwitch').hidden= !['login','register'].includes(mode);
+ $('gateLoginTab').classList.toggle('selected',mode==='login');$('gateRegisterTab').classList.toggle('selected',mode==='register');
+ $('gateTitle').textContent=mode==='register'?'首次申请访问':mode==='apply'?'提交访问申请':mode==='status'?'访问权限状态':'员工登录';
+ $('gateInfo').textContent=message||'仅获批账号可查看案例。';
+ if(mode==='status'){$('gateStatusDetail').textContent=message||'申请审核中';}
+}
+function lockPortal(mode='login', message=''){
+ accessGranted=false;accessEpoch++;connected=false;isAdmin=false;
+ records=[];customPlatforms=[];closeDrawer();['form','import','accessManage'].forEach(id=>{if($(id+'Mask')?.classList.contains('on'))closeModal(id)});
+ useData([]);showGate(mode,message);setRole();
+}
+function unlockPortal(){accessGranted=true;document.body.classList.remove('access-locked');$('accessGate').hidden=true;setRole()}
+function showApplicantStatus(st,msg){
+ showGate('status',msg);
+ $('gateStatusTitle').textContent=st==='pending'?'申请已提交，等待审批':st==='rejected'?'申请已被拒绝':st==='revoked'?'权限已撤销':st==='email'?'请确认邮箱':'当前无法访问';
+ $('gateStatusRetry').hidden=!['rejected','revoked'].includes(st);
+ $('gateStatusLogin').hidden=!!authUser;
+ $('gateStatusLogout').hidden=!authUser;
+ $('gateStatusDot').style.color=st==='pending'?'#f19b60':'#ca6060';
+}
+function stageApply(req=null){
+ $('gateApplyName').value=req?.full_name||'';$('gateApplyDepartment').value=req?.department||'';
+ $('gateApplyReason').value=req?.reason||'';
+ $('gateApplySubmit').textContent=req?'重新提交审批':'提交访问申请';showGate('apply','请填写申请资料，由管理员审核后开通。');
+}
+async function syncAccess(refreshRecords=false){
+ if(!cloud||checkingAccess)return;
+ checkingAccess=true;
+ try{
+  const {data:{user},error:userError}=await cloud.auth.getUser();
+  if(userError||!user){authUser=null;currentRequest=null;lockPortal('login','请输入邮箱密码登录；首次使用请先申请账号。');return}
+  authUser=user;
+  const {data:adminRow,error:adminError}=await cloud.from('case_admins').select('user_id').eq('user_id',user.id).maybeSingle();
+  if(adminError)throw adminError;
+  isAdmin=!!adminRow;
+  if(isAdmin){currentRequest=null;if(!accessGranted)unlockPortal();if(refreshRecords||!connected){await loadCloud(false);await loadPlatforms(false)}setRole();return}
+  const {data:req,error:reqError}=await cloud.from('case_access_requests').select('user_id,email,full_name,department,reason,status,created_at,updated_at').eq('user_id',user.id).maybeSingle();
+  if(reqError)throw reqError;
+  currentRequest=req||null;
+  if(req?.status==='approved'){
+   if(!accessGranted)unlockPortal();
+   if(refreshRecords||!connected){await loadCloud(false);await loadPlatforms(false)}setRole();return;
+  }
+  const old=req?.status;
+  lockPortal(old==='pending'||old==='rejected'||old==='revoked'?'status':'apply');
+  if(old==='pending')showApplicantStatus('pending','已向管理员提交访问申请。管理员审批通过后，登录即可长期使用。');
+  else if(old==='rejected')showApplicantStatus('rejected','管理员拒绝了上次申请。如需使用，请重新提交。');
+  else if(old==='revoked')showApplicantStatus('revoked','管理员已撤销访问权限。如需再次访问，请重新提交申请。');
+  else {
+    const saved=sessionStorage.getItem('xinhuo_pending_application');
+    if(saved){try{const data=JSON.parse(saved);$('gateApplyName').value=data.full_name||'';$('gateApplyDepartment').value=data.department||'';$('gateApplyReason').value=data.reason||''}catch{}}
+  }
+ }catch(e){lockPortal('status','无法验证访问权限，请检查数据库升级是否完成，以及网络是否正常。'+(e.message?'（'+e.message+'）':''));showApplicantStatus('error','无法验证访问权限，请检查数据库升级及网络连接。');}
+ finally{checkingAccess=false}
+}
+async function gateLogin(event){
+ event.preventDefault();if(!cloud)return alert('云端服务不可用，请联系管理员');
+ const button=event.submitter;button.disabled=true;
+ try{
+  const {error}=await cloud.auth.signInWithPassword({email:$('gateLoginEmail').value.trim(),password:$('gateLoginPassword').value});if(error)throw error;
+  $('gateLoginPassword').value='';await syncAccess(true);
+ }catch(e){alert('登录失败：'+e.message)}finally{button.disabled=false}
+}
+async function submitApplication(data){
+ if(!cloud||!authUser)throw Error('请先登录再申请');
+ const row={user_id:authUser.id,email:authUser.email||data.email,full_name:data.full_name.trim(),department:(data.department||'').trim(),reason:(data.reason||'').trim(),status:'pending',updated_at:new Date().toISOString(),approved_at:null,approved_by:null,revoked_at:null,revoked_by:null};
+ if(!row.full_name)throw Error('请填写姓名');
+ let result;
+ if(currentRequest) result=await cloud.from('case_access_requests').update(row).eq('user_id',authUser.id);
+ else result=await cloud.from('case_access_requests').insert(row);
+ if(result.error)throw result.error;
+ sessionStorage.removeItem('xinhuo_pending_application');await syncAccess(false);
+}
+async function gateRegister(event){
+ event.preventDefault();if(!cloud)return alert('云端服务不可用，请联系管理员');
+ const btn=event.submitter;btn.disabled=true;
+ const details={full_name:$('gateRegisterName').value,department:$('gateRegisterDepartment').value,reason:$('gateRegisterReason').value};
+ try{
+  const {data,error}=await cloud.auth.signUp({email:$('gateRegisterEmail').value.trim(),password:$('gateRegisterPassword').value,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;
+  $('gateRegisterPassword').value='';
+  if(data.session&&data.user){authUser=data.user;await submitApplication(details)}
+  else {sessionStorage.setItem('xinhuo_pending_application',JSON.stringify(details));showApplicantStatus('email','注册已提交，请按邮箱里的验证邮件完成验证。验证后返回网页登录，会提示你完成访问申请。')}
+ }catch(e){alert('注册申请失败：'+e.message)}finally{btn.disabled=false}
+}
+async function gateApply(event){
+ event.preventDefault();const btn=event.submitter;btn.disabled=true;
+ try{await submitApplication({full_name:$('gateApplyName').value,department:$('gateApplyDepartment').value,reason:$('gateApplyReason').value})}
+ catch(e){alert('提交申请失败：'+e.message)}finally{btn.disabled=false}
+}
+async function signOutPortal(){
+ if(cloud)await cloud.auth.signOut();authUser=null;currentRequest=null;lockPortal('login','已退出当前账号。');
+}
+async function loadRequests(){
+ if(!isAdmin)return;const {data,error}=await cloud.from('case_access_requests')
+ .select('user_id,email,full_name,department,reason,status,created_at,updated_at,approved_at,revoked_at')
+ .order('updated_at',{ascending:false}).limit(1000);
+ if(error){$('approvalRows').textContent='申请列表读取失败：'+error.message;return}
+ applications=data||[];renderRequests();
+}
+function statusLabel(s){return ({pending:'待审核',approved:'已授权',rejected:'已拒绝',revoked:'已撤销'})[s]||'未知'}
+function renderRequests(){
+ const filter=$('approvalFilter').value;
+ const list=applications.filter(x=>filter==='all'||x.status===filter);
+ $('approvalCount').textContent=`${list.length} 条申请`;
+ $('approvalRows').innerHTML=list.length?list.map(x=>{
+  const acts=x.status==='pending'?`<button class="btn primary" data-review="approved" data-user="${escapeHTML(x.user_id)}">批准访问</button><button class="btn" data-review="rejected" data-user="${escapeHTML(x.user_id)}">拒绝申请</button>`:x.status==='approved'?`<button class="btn danger" data-review="revoked" data-user="${escapeHTML(x.user_id)}">撤销权限</button>`:`<span class="approval-sub">等待员工重新提交申请</span>`;
+  return `<div class="approval-row"><div class="approval-row-header"><strong>${escapeHTML(x.full_name)}</strong><span class="approval-tag ${escapeHTML(x.status)}">${statusLabel(x.status)}</span></div><div class="approval-sub">${escapeHTML(x.email)} · ${escapeHTML(x.department||'未填写部门')} · ${escapeHTML(new Date(x.updated_at).toLocaleString('zh-CN'))}</div><div class="approval-reason">${escapeHTML(x.reason||'未填写申请用途')}</div><div class="approval-controls">${acts}</div></div>`
+ }).join(''):'<div class="approval-row">目前没有符合条件的申请。</div>';
+}
+async function reviewRequest(userId,status){
+ if(!isAdmin||!cloud)return;
+ const req=applications.find(x=>x.user_id===userId);if(!req)return;
+ const confirmText=status==='revoked'?`确定撤销「${req.full_name}」的访问权限吗？此后该员工必须重新申请。`:status==='rejected'?`拒绝「${req.full_name}」的申请？`:`确认批准「${req.full_name}」的访问权限？`;
+ if(!confirm(confirmText))return;
+ const now=new Date().toISOString(),updates={status,updated_at:now,approved_at:status==='approved'?now:null,approved_by:status==='approved'?authUser.id:null,revoked_at:status==='revoked'?now:null,revoked_by:status==='revoked'?authUser.id:null};
+ const {error}=await cloud.from('case_access_requests').update(updates).eq('user_id',userId);
+ if(error){toast('审批操作失败：'+error.message,true);return}
+ toast(status==='revoked'?'已撤销权限，后续云端读取立即受限制':'审批状态已更新');await loadRequests();
+}
+async function loadCloud(showError=true){
+ if(!cloud||syncLoading||!accessGranted)return;
+ const epoch=accessEpoch;syncLoading=true;
+ try{
+  const {data,error}=await cloud.from('cases').select('id,payload,updated_at').order('id',{ascending:true}).limit(3000);
+  if(error)throw error;
+  if(!accessGranted||epoch!==accessEpoch)return;
+  connected=true;notice('');useData((data||[]).map(row=>({...row.payload,id:row.id,updatedAt:row.updated_at||row.payload.updatedAt})));setRole();
+ }catch(err){connected=false;useData([]);setRole();notice('数据暂时无法安全读取，请检查网络及审批权限。');if(showError)toast('读取案例失败：'+err.message,true)}
+ finally{syncLoading=false}
+}
+function subscribeChanges(){ /* 内部资料禁用旧版公开 Realtime 流；由带身份验证的定时读取同步。 */ }
+async function authClick(){await signOutPortal()}
 function fromCSV(src){src=src.replace(/^\uFEFF/,'');const rows=[];let row=[],str='',quoted=false;for(let i=0;i<src.length;i++){let c=src[i];if(quoted){if(c==='"'&&src[i+1]==='"'){str+='"';i++}else if(c==='"')quoted=false;else str+=c}else if(c==='"'){quoted=true}else if(c===','){row.push(str);str=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&src[i+1]==='\n')i++;row.push(str);if(row.some(Boolean))rows.push(row);row=[];str=''}else str+=c}row.push(str);if(row.some(Boolean))rows.push(row);if(rows.length<2)throw Error('CSV 无有效数据');const keys=['name','platform','url','industry','followers','region','audience','rating','keywords','features','lessons'],aliases={name:['账号名称','案例名称','name'],platform:['平台','platform'],url:['链接','原账号链接','url'],industry:['所属行业','行业','industry'],followers:['粉丝体量','粉丝量','followers'],region:['地区','region'],audience:['市场','目标客群','目标客户','audience'],rating:['地图评分','rating'],keywords:['关键词','标签','keywords'],features:['账号内容特点','内容特点','features'],lessons:['适合参考的地方','适合借鉴的地方','lessons']};const hdr=rows[0].map(x=>x.trim().toLowerCase()),idx={};for(const key of keys)idx[key]=hdr.findIndex(h=>aliases[key].some(alias=>h===alias.toLowerCase()));if(idx.name<0||idx.platform<0)throw Error('至少需要「账号名称」「平台」两列');return rows.slice(1).map(cols=>Object.fromEntries(keys.map(key=>[key,idx[key]<0?'':String(cols[idx[key]]||'').trim()]))) }
 function mapAudience(s){s=String(s||'').toLowerCase().replace(/\s/g,'');if(!s||s==='未标注'||s==='待确认')return'未标注';if(/(b2b.*b2c|b2c.*b2b|toc.*tob|b端.*c端|b\/c)/.test(s))return'B2B+B2C';return/(b2b|tob|b端|企业|批发)/.test(s)?'B2B':'B2C'}
 async function readImport(file){if(!file)return;try{const content=await file.text();const parsed=/\.json$/i.test(file.name)?JSON.parse(content):fromCSV(content);const rows=Array.isArray(parsed)?parsed:parsed.records;if(!Array.isArray(rows))throw Error('JSON 必须是数组或包含 records 数组');importRows=rows.filter(r=>(r.name||r['账号名称'])&&(r.platform||r['平台'])).map(r=>({name:r.name||r['账号名称'],platform:r.platform||r['平台'],url:r.url||r['链接']||'',industry:r.industry||r['所属行业']||r['行业']||'其他',followers:r.followers??r['粉丝体量']??r['粉丝量']??null,region:r.region||r['地区']||'',audience:mapAudience(r.audience||r['市场']||r['目标客户']),rating:r.rating||r['地图评分']||'',keywords:r.keywords||r['关键词']||'',features:r.features||r['账号内容特点']||'',lessons:r.lessons||r['适合参考的地方']||'',image:r.image||'',id:r.id||''})).filter(r=>r.name!=='老王来了');$('importPreview').style.display='block';$('importPreview').textContent=`已读取 ${importRows.length} 条案例。\n${importRows.slice(0,5).map(x=>x.name+' · '+x.platform).join('、')}\n确认后将直接写入云端。`;$('confirmImport').disabled=!importRows.length}catch(err){importRows=[];$('confirmImport').disabled=true;$('importPreview').style.display='block';$('importPreview').textContent='读取失败：'+err.message;toast(err.message,true)}}
@@ -82,7 +216,24 @@ changes=[...new Map(changes.map(item=>[item.id,item])).values()];
 for(let i=0;i<changes.length;i+=40){const block=changes.slice(i,i+40).map(item=>({id:item.id,payload:cleanPayload(item),updated_at:item.updatedAt}));const {error}=await cloud.from('cases').upsert(block,{onConflict:'id'});if(error)throw error}
 closeModal('import');await loadCloud(false);toast(`已同步：新增 ${created} 条，更新 ${updated} 条`);importRows=[];$('importFile').value=''}catch(err){await loadCloud(false);toast('批量导入未全部完成：'+err.message,true)}finally{btn.disabled=false;btn.textContent='确认并同步'}}
 function downloadTemplate(){const head='账号名称,平台,链接,所属行业,粉丝体量,地区,市场,地图评分,关键词,账号内容特点,适合参考的地方';const sample='珠宝展示架,Facebook,https://www.facebook.com/example,珠宝包装,1.2万,美国,to b,,展示架与陈列道具,实际观察后填写,实际观察后填写';const blob=new Blob(['\uFEFF'+head+'\r\n'+sample+'\r\n'],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='鑫火智汇_案例导入模板.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
-function bind(){ $('menuBtn').onclick=()=>{$('sidebar').classList.add('on');$('sidebarMask').classList.add('on')};$('sidebarMask').onclick=()=>{$('sidebar').classList.remove('on');$('sidebarMask').classList.remove('on')};document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;visible=24;render();$('sidebar').classList.remove('on');$('sidebarMask').classList.remove('on');scrollTo({top:0,behavior:'smooth'})});$('platformTabs').onclick=e=>{const b=e.target.closest('[data-platform]');if(!b)return;activePlatform=b.dataset.platform;visible=24;render()};for(const id of ['search','industry','region','audience','followers','sort'])$(id).addEventListener(id==='search'?'input':'change',()=>{visible=24;render()});$('clearFilter').onclick=reset;$('moreBtn').onclick=()=>{visible+=24;render()};$('cards').onclick=e=>{const t=e.target.closest('[data-action]');if(!t)return;if(t.dataset.action==='view')showDrawer(t.dataset.id);if(t.dataset.action==='favorite')toggleFavorite(t.dataset.id)};$('drawer').onclick=e=>{const t=e.target.closest('[data-action]');if(!t)return;const {action,id}=t.dataset;if(action==='close')closeDrawer();if(action==='edit')openForm(id);if(action==='favorite')toggleFavorite(id);if(action==='delete')removeCase(id)};$('drawerMask').onclick=closeDrawer;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>closeModal(b.dataset.close));for(const id of ['auth','form','import'])$(id+'Mask').addEventListener('click',e=>{if(e.target===$(id+'Mask'))closeModal(id)});$('addTop').onclick=()=>openForm();$('sideImport').onclick=$('importTop').onclick=()=>{if(!requireAdmin())return;openModal('import')};$('caseForm').addEventListener('submit',saveForm);$('casePlatform').onchange=toggleRating;$('openPlatformAdd').onclick=openPlatformAdd;$('cancelPlatformAdd').onclick=closePlatformAdd;$('confirmPlatformAdd').onclick=addPlatform;$('newPlatformName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addPlatform()}});$('caseImage').onchange=async e=>{try{const file=e.target.files?.[0];if(!file)return;editingImage=await imgToData(file);$('imageHint').textContent='封面图片已处理，点击保存后上传。';toast('图片已压缩')}catch(err){toast(err.message,true)}};$('removeImage').onclick=()=>{editingImage='';$('caseImage').value='';$('imageHint').textContent='已移除封面（保存后生效）'};$('importFile').onchange=e=>readImport(e.target.files?.[0]);$('templateBtn').onclick=downloadTemplate;$('confirmImport').onclick=importCases;$('authForm').addEventListener('submit',login);$('authBtn').onclick=authClick;document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('authMask').classList.contains('on'))closeModal('auth');else if($('formMask').classList.contains('on'))closeModal('form');else if($('importMask').classList.contains('on'))closeModal('import');else closeDrawer()}})}
-async function start(){bind();useData(seed);if(!configured){const hasInput=Boolean(String(rawConfig.supabaseUrl||'').trim())&&Boolean(String(rawConfig.publishableKey||'').trim());notice(hasInput?'检测到 config.js 的地址或密钥格式有误：请使用 https://项目ID.supabase.co 和 sb_publishable_...，并检查完整复制。':'当前未读取到有效的 config.js：请检查 GitHub 上传的文件内容，或尝试无痕窗口打开最新版。');setRole();return}if(!window.supabase?.createClient){notice('无法加载云端连接组件，请检查网络连接或 CDN。');setRole();return}try{cloud=window.supabase.createClient(cfg.supabaseUrl.replace(/\/$/,''),cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});await loadCloud();await checkAdmin();await loadPlatforms(false);subscribeChanges();setInterval(()=>{if(!document.hidden){loadCloud(false);loadPlatforms(false)}},45000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadCloud(false);loadPlatforms(false)}});window.addEventListener('focus',()=>{loadCloud(false);loadPlatforms(false)})}catch(err){notice('云端连接初始化失败：'+err.message);toast(err.message,true)}}
+function bind(){ $('menuBtn').onclick=()=>{$('sidebar').classList.add('on');$('sidebarMask').classList.add('on')};$('sidebarMask').onclick=()=>{$('sidebar').classList.remove('on');$('sidebarMask').classList.remove('on')};document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;visible=24;render();$('sidebar').classList.remove('on');$('sidebarMask').classList.remove('on');scrollTo({top:0,behavior:'smooth'})});$('platformTabs').onclick=e=>{const b=e.target.closest('[data-platform]');if(!b)return;activePlatform=b.dataset.platform;visible=24;render()};for(const id of ['search','industry','region','audience','followers','sort'])$(id).addEventListener(id==='search'?'input':'change',()=>{visible=24;render()});$('clearFilter').onclick=reset;$('moreBtn').onclick=()=>{visible+=24;render()};$('cards').onclick=e=>{const t=e.target.closest('[data-action]');if(!t)return;if(t.dataset.action==='view')showDrawer(t.dataset.id);if(t.dataset.action==='favorite')toggleFavorite(t.dataset.id)};$('drawer').onclick=e=>{const t=e.target.closest('[data-action]');if(!t)return;const {action,id}=t.dataset;if(action==='close')closeDrawer();if(action==='edit')openForm(id);if(action==='favorite')toggleFavorite(id);if(action==='delete')removeCase(id)};$('drawerMask').onclick=closeDrawer;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>closeModal(b.dataset.close));for(const id of ['auth','form','import'])$(id+'Mask').addEventListener('click',e=>{if(e.target===$(id+'Mask'))closeModal(id)});$('addTop').onclick=()=>openForm();$('sideImport').onclick=$('importTop').onclick=()=>{if(!requireAdmin())return;openModal('import')};$('caseForm').addEventListener('submit',saveForm);$('casePlatform').onchange=toggleRating;$('openPlatformAdd').onclick=openPlatformAdd;$('cancelPlatformAdd').onclick=closePlatformAdd;$('confirmPlatformAdd').onclick=addPlatform;$('newPlatformName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addPlatform()}});$('caseImage').onchange=async e=>{try{const file=e.target.files?.[0];if(!file)return;editingImage=await imgToData(file);$('imageHint').textContent='封面图片已处理，点击保存后上传。';toast('图片已压缩')}catch(err){toast(err.message,true)}};$('removeImage').onclick=()=>{editingImage='';$('caseImage').value='';$('imageHint').textContent='已移除封面（保存后生效）'};$('importFile').onchange=e=>readImport(e.target.files?.[0]);$('templateBtn').onclick=downloadTemplate;$('confirmImport').onclick=importCases;$('authBtn').onclick=authClick;
+ $('gateLoginTab').onclick=()=>showGate('login');$('gateRegisterTab').onclick=()=>showGate('register');
+ $('gateLoginForm').onsubmit=gateLogin;$('gateRegisterForm').onsubmit=gateRegister;$('gateApplyForm').onsubmit=gateApply;
+ $('gateStatusRetry').onclick=()=>stageApply(currentRequest);$('gateStatusLogin').onclick=()=>showGate('login');$('gateStatusLogout').onclick=signOutPortal;$('gateApplyLogout').onclick=signOutPortal;
+ $('accessManageBtn').onclick=async()=>{if(!isAdmin)return;openModal('accessManage');await loadRequests()};
+ $('approvalFilter').onchange=renderRequests;$('approvalRefresh').onclick=loadRequests;
+ $('approvalRows').onclick=e=>{const b=e.target.closest('[data-review]');if(b)reviewRequest(b.dataset.user,b.dataset.review)};document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('authMask').classList.contains('on'))closeModal('auth');else if($('formMask').classList.contains('on'))closeModal('form');else if($('importMask').classList.contains('on'))closeModal('import');else closeDrawer()}})}
+async function start(){
+ bind();setRole();showGate('login','请先登录；首次访问需要申请并等待管理员审核。');
+ if(!configured){showApplicantStatus('error','没有找到有效的 Supabase 项目 URL 和 Publishable Key，请联系管理员。');return}
+ if(!window.supabase?.createClient){showApplicantStatus('error','无法加载 Supabase 云端组件，请检查网络或联系管理员。');return}
+ try{
+  cloud=window.supabase.createClient(cfg.supabaseUrl,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  await syncAccess(true);
+  setInterval(async()=>{if(!document.hidden){await syncAccess(false);if(accessGranted){await loadCloud(false);await loadPlatforms(false)}if(isAdmin&&$('accessManageMask').classList.contains('on'))await loadRequests()}},15000);
+  document.addEventListener('visibilitychange',async()=>{if(!document.hidden){await syncAccess(true)}});
+  window.addEventListener('focus',async()=>{await syncAccess(false)});
+ }catch(e){showApplicantStatus('error','连接初始化失败，请联系管理员。')}
+}
 start();
 })();
