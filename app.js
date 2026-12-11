@@ -38,7 +38,7 @@ const metricLabel=r=>r.platform==='谷歌地图'?'谷歌地图评分':r.platform
 function toast(msg,isError=false){const n=document.createElement('div');n.className='toast'+(isError?' error':'');n.textContent=msg;$('toastArea').appendChild(n);setTimeout(()=>n.remove(),4200)}
 function notice(message){$('cloudNotice').textContent=message;$('cloudNotice').classList.toggle('visible',!!message)}
 function status(text,type){$('syncStatus').textContent=text;$('syncStatus').classList.toggle('demo',type==='demo')}
-function setRole(){ $('authBtn').textContent='退出登录';$('authBtn').title='退出当前账号';$('accessManageBtn').hidden=!isAdmin;for(const id of ['addTop','importTop','sideImport'])$(id).hidden=!isAdmin;document.querySelectorAll('[data-view="manage"]').forEach(el=>el.hidden=!isAdmin);if(!configured)status('配置未完成','demo');else if(!accessGranted)status('尚未授权','demo');else if(!connected)status('正在同步','demo');else status(isAdmin?'管理员 · 已连接':'云端已同步','connected') }
+function setRole(){ $('passwordChangeBtn').hidden=!authUser; $('authBtn').textContent='退出登录';$('authBtn').title='退出当前账号';$('accessManageBtn').hidden=!isAdmin;for(const id of ['addTop','importTop','sideImport'])$(id).hidden=!isAdmin;document.querySelectorAll('[data-view="manage"]').forEach(el=>el.hidden=!isAdmin);if(!configured)status('配置未完成','demo');else if(!accessGranted)status('尚未授权','demo');else if(!connected)status('正在同步','demo');else status(isAdmin?'管理员 · 已连接':'云端已同步','connected') }
 function useData(items){records=items.filter(c=>c.name!=='老王来了').map(norm);render()}
 function fillSelect(id,values,allLabel){const sel=$(id),old=sel.value;sel.innerHTML='';sel.add(new Option(allLabel,''));[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN')).forEach(v=>sel.add(new Option(v,v)));sel.value=[...sel.options].some(o=>o.value===old)?old:''}
 function counts(){const all=records.length, b=records.filter(c=>c.audience.includes('B2B')).length;$('statTotal').textContent=all;$('statPlatforms').textContent=new Set([...records.map(c=>c.platform),...customPlatforms]).size;$('statIndustries').textContent=new Set(records.map(c=>c.industry)).size;$('statB2B').textContent=b;$('navCount').textContent=all;$('favCount').textContent=records.filter(c=>favoriteIds.has(c.id)).length}
@@ -166,6 +166,48 @@ async function gateApply(event){
 async function signOutPortal(){
  if(cloud)await cloud.auth.signOut();authUser=null;currentRequest=null;lockPortal('login','已退出当前账号。');
 }
+// 服务端 Edge Function 负责校验管理员身份，浏览器内绝不使用 secret/service_role 密钥。
+async function runAdminAccountAction(payload){
+ if(!cloud||!isAdmin||!authUser)throw Error('仅已登录的超级管理员可以执行此操作');
+ const {data:sessionData,error:sessionError}=await cloud.auth.getSession();
+ if(sessionError||!sessionData?.session?.access_token)throw Error('登录已过期，请重新登录');
+ const {data,error}=await cloud.functions.invoke('case-admin-users',{body:payload,headers:{Authorization:'Bearer '+sessionData.session.access_token}});
+ if(error){let message=error.message||'服务端请求失败';try{if(error.context){const detail=await error.context.json();message=detail.error||detail.message||message}}catch{}throw Error(message)}
+ if(!data?.ok)throw Error(data?.error||'开通未成功');
+ return data;
+}
+function showInitialPassword(result,title){
+ $('accountCreatedResult').hidden=false;
+ $('accountResultTitle').textContent=title;
+ $('accountResultEmail').textContent='账号：'+(result.email||'');
+ $('accountResultPassword').value=result.initialPassword||'';
+ $('accountCreatedResult').scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+async function createEmployeeAccount(event){
+ event.preventDefault();if(!isAdmin)return;
+ const button=$('accountCreateSubmit');button.disabled=true;button.textContent='正在创建…';
+ try{
+  const result=await runAdminAccountAction({action:'create',full_name:$('accountFullName').value.trim(),department:$('accountDepartment').value.trim(),email:$('accountEmail').value.trim()});
+  showInitialPassword(result,'已创建员工账号并长期授权');
+  $('accountCreateForm').reset();$('accountCreateForm').hidden=true;$('accountAddToggle').textContent='＋ 新增员工账号';
+  await loadRequests();toast('员工已开通，可直接登录，无需邮箱验证码');
+ }catch(e){toast('创建账号失败：'+e.message,true)}finally{button.disabled=false;button.textContent='创建账号并直接授权'}
+}
+async function resetEmployeeAccountPassword(userId){
+ if(!isAdmin)return;const row=applications.find(x=>x.user_id===userId);if(!row||row.status!=='approved')return;
+ if(!confirm('确定重置「'+row.full_name+'」的登录密码吗？旧密码将立即失效。'))return;
+ try{const result=await runAdminAccountAction({action:'reset_password',user_id:userId});showInitialPassword(result,'已重置员工密码');toast('密码已重置，请安全地发给对应员工')}
+ catch(e){toast('重置密码失败：'+e.message,true)}
+}
+async function changeOwnPassword(event){
+ event.preventDefault();if(!cloud||!authUser)return;
+ const p=$('newAccountPassword').value;
+ if(p.length<12)return toast('新密码至少12位',true);
+ if(p!==$('confirmAccountPassword').value)return toast('两次输入的密码不一致',true);
+ const b=$('passwordChangeSubmit');b.disabled=true;
+ try{const {error}=await cloud.auth.updateUser({password:p});if(error)throw error;$('passwordForm').reset();closeModal('password');toast('登录密码已修改')}
+ catch(e){toast('修改密码失败：'+e.message,true)}finally{b.disabled=false}
+}
 async function loadRequests(){
  if(!isAdmin)return;const {data,error}=await cloud.from('case_access_requests')
  .select('user_id,email,full_name,department,reason,status,created_at,updated_at,approved_at,revoked_at')
@@ -179,7 +221,7 @@ function renderRequests(){
  const list=applications.filter(x=>filter==='all'||x.status===filter);
  $('approvalCount').textContent=`${list.length} 条申请`;
  $('approvalRows').innerHTML=list.length?list.map(x=>{
-  const acts=x.status==='pending'?`<button class="btn primary" data-review="approved" data-user="${escapeHTML(x.user_id)}">批准访问</button><button class="btn" data-review="rejected" data-user="${escapeHTML(x.user_id)}">拒绝申请</button>`:x.status==='approved'?`<button class="btn danger" data-review="revoked" data-user="${escapeHTML(x.user_id)}">撤销权限</button>`:`<span class="approval-sub">等待员工重新提交申请</span>`;
+  const acts=x.status==='pending'?`<button class="btn primary" data-review="approved" data-user="${escapeHTML(x.user_id)}">批准访问</button><button class="btn" data-review="rejected" data-user="${escapeHTML(x.user_id)}">拒绝申请</button>`:x.status==='approved'?`<button class="btn danger" data-review="revoked" data-user="${escapeHTML(x.user_id)}">撤销权限</button><button class="btn" data-reset-user="${escapeHTML(x.user_id)}">重置密码</button>`:`<span class="approval-sub">等待员工重新提交申请</span>`;
   return `<div class="approval-row"><div class="approval-row-header"><strong>${escapeHTML(x.full_name)}</strong><span class="approval-tag ${escapeHTML(x.status)}">${statusLabel(x.status)}</span></div><div class="approval-sub">${escapeHTML(x.email)} · ${escapeHTML(x.department||'未填写部门')} · ${escapeHTML(new Date(x.updated_at).toLocaleString('zh-CN'))}</div><div class="approval-reason">${escapeHTML(x.reason||'未填写申请用途')}</div><div class="approval-controls">${acts}</div></div>`
  }).join(''):'<div class="approval-row">目前没有符合条件的申请。</div>';
 }
@@ -216,13 +258,17 @@ changes=[...new Map(changes.map(item=>[item.id,item])).values()];
 for(let i=0;i<changes.length;i+=40){const block=changes.slice(i,i+40).map(item=>({id:item.id,payload:cleanPayload(item),updated_at:item.updatedAt}));const {error}=await cloud.from('cases').upsert(block,{onConflict:'id'});if(error)throw error}
 closeModal('import');await loadCloud(false);toast(`已同步：新增 ${created} 条，更新 ${updated} 条`);importRows=[];$('importFile').value=''}catch(err){await loadCloud(false);toast('批量导入未全部完成：'+err.message,true)}finally{btn.disabled=false;btn.textContent='确认并同步'}}
 function downloadTemplate(){const head='账号名称,平台,链接,所属行业,粉丝体量,地区,市场,地图评分,关键词,账号内容特点,适合参考的地方';const sample='珠宝展示架,Facebook,https://www.facebook.com/example,珠宝包装,1.2万,美国,to b,,展示架与陈列道具,实际观察后填写,实际观察后填写';const blob=new Blob(['\uFEFF'+head+'\r\n'+sample+'\r\n'],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='鑫火智汇_案例导入模板.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
-function bind(){ $('menuBtn').onclick=()=>{$('sidebar').classList.add('on');$('sidebarMask').classList.add('on')};$('sidebarMask').onclick=()=>{$('sidebar').classList.remove('on');$('sidebarMask').classList.remove('on')};document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;visible=24;render();$('sidebar').classList.remove('on');$('sidebarMask').classList.remove('on');scrollTo({top:0,behavior:'smooth'})});$('platformTabs').onclick=e=>{const b=e.target.closest('[data-platform]');if(!b)return;activePlatform=b.dataset.platform;visible=24;render()};for(const id of ['search','industry','region','audience','followers','sort'])$(id).addEventListener(id==='search'?'input':'change',()=>{visible=24;render()});$('clearFilter').onclick=reset;$('moreBtn').onclick=()=>{visible+=24;render()};$('cards').onclick=e=>{const t=e.target.closest('[data-action]');if(!t)return;if(t.dataset.action==='view')showDrawer(t.dataset.id);if(t.dataset.action==='favorite')toggleFavorite(t.dataset.id)};$('drawer').onclick=e=>{const t=e.target.closest('[data-action]');if(!t)return;const {action,id}=t.dataset;if(action==='close')closeDrawer();if(action==='edit')openForm(id);if(action==='favorite')toggleFavorite(id);if(action==='delete')removeCase(id)};$('drawerMask').onclick=closeDrawer;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>closeModal(b.dataset.close));for(const id of ['auth','form','import'])$(id+'Mask').addEventListener('click',e=>{if(e.target===$(id+'Mask'))closeModal(id)});$('addTop').onclick=()=>openForm();$('sideImport').onclick=$('importTop').onclick=()=>{if(!requireAdmin())return;openModal('import')};$('caseForm').addEventListener('submit',saveForm);$('casePlatform').onchange=toggleRating;$('openPlatformAdd').onclick=openPlatformAdd;$('cancelPlatformAdd').onclick=closePlatformAdd;$('confirmPlatformAdd').onclick=addPlatform;$('newPlatformName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addPlatform()}});$('caseImage').onchange=async e=>{try{const file=e.target.files?.[0];if(!file)return;editingImage=await imgToData(file);$('imageHint').textContent='封面图片已处理，点击保存后上传。';toast('图片已压缩')}catch(err){toast(err.message,true)}};$('removeImage').onclick=()=>{editingImage='';$('caseImage').value='';$('imageHint').textContent='已移除封面（保存后生效）'};$('importFile').onchange=e=>readImport(e.target.files?.[0]);$('templateBtn').onclick=downloadTemplate;$('confirmImport').onclick=importCases;$('authBtn').onclick=authClick;
+function bind(){ $('menuBtn').onclick=()=>{$('sidebar').classList.add('on');$('sidebarMask').classList.add('on')};$('sidebarMask').onclick=()=>{$('sidebar').classList.remove('on');$('sidebarMask').classList.remove('on')};document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;visible=24;render();$('sidebar').classList.remove('on');$('sidebarMask').classList.remove('on');scrollTo({top:0,behavior:'smooth'})});$('platformTabs').onclick=e=>{const b=e.target.closest('[data-platform]');if(!b)return;activePlatform=b.dataset.platform;visible=24;render()};for(const id of ['search','industry','region','audience','followers','sort'])$(id).addEventListener(id==='search'?'input':'change',()=>{visible=24;render()});$('clearFilter').onclick=reset;$('moreBtn').onclick=()=>{visible+=24;render()};$('cards').onclick=e=>{const t=e.target.closest('[data-action]');if(!t)return;if(t.dataset.action==='view')showDrawer(t.dataset.id);if(t.dataset.action==='favorite')toggleFavorite(t.dataset.id)};$('drawer').onclick=e=>{const t=e.target.closest('[data-action]');if(!t)return;const {action,id}=t.dataset;if(action==='close')closeDrawer();if(action==='edit')openForm(id);if(action==='favorite')toggleFavorite(id);if(action==='delete')removeCase(id)};$('drawerMask').onclick=closeDrawer;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>closeModal(b.dataset.close));for(const id of ['auth','form','import','accessManage','password'])$(id+'Mask').addEventListener('click',e=>{if(e.target===$(id+'Mask'))closeModal(id)});$('addTop').onclick=()=>openForm();$('sideImport').onclick=$('importTop').onclick=()=>{if(!requireAdmin())return;openModal('import')};$('caseForm').addEventListener('submit',saveForm);$('casePlatform').onchange=toggleRating;$('openPlatformAdd').onclick=openPlatformAdd;$('cancelPlatformAdd').onclick=closePlatformAdd;$('confirmPlatformAdd').onclick=addPlatform;$('newPlatformName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addPlatform()}});$('caseImage').onchange=async e=>{try{const file=e.target.files?.[0];if(!file)return;editingImage=await imgToData(file);$('imageHint').textContent='封面图片已处理，点击保存后上传。';toast('图片已压缩')}catch(err){toast(err.message,true)}};$('removeImage').onclick=()=>{editingImage='';$('caseImage').value='';$('imageHint').textContent='已移除封面（保存后生效）'};$('importFile').onchange=e=>readImport(e.target.files?.[0]);$('templateBtn').onclick=downloadTemplate;$('confirmImport').onclick=importCases;$('authBtn').onclick=authClick;
  $('gateLoginTab').onclick=()=>showGate('login');$('gateRegisterTab').onclick=()=>showGate('register');
  $('gateLoginForm').onsubmit=gateLogin;$('gateRegisterForm').onsubmit=gateRegister;$('gateApplyForm').onsubmit=gateApply;
  $('gateStatusRetry').onclick=()=>stageApply(currentRequest);$('gateStatusLogin').onclick=()=>showGate('login');$('gateStatusLogout').onclick=signOutPortal;$('gateApplyLogout').onclick=signOutPortal;
  $('accessManageBtn').onclick=async()=>{if(!isAdmin)return;openModal('accessManage');await loadRequests()};
+ $('accountAddToggle').onclick=()=>{$('accountCreateForm').hidden=!$('accountCreateForm').hidden;$('accountCreatedResult').hidden=true;$('accountAddToggle').textContent=$('accountCreateForm').hidden?'＋ 新增员工账号':'收起新增表单'};
+ $('accountCreateForm').onsubmit=createEmployeeAccount;
+ $('accountCopyPassword').onclick=async()=>{const value=$('accountResultPassword').value;if(!value)return;try{await navigator.clipboard.writeText(value);toast('初始密码已复制，请私下发送给对应员工')}catch{ $('accountResultPassword').select();toast('请手动复制选中的密码',true)}};
+ $('passwordChangeBtn').onclick=()=>{if(!authUser)return;openModal('password')};$('passwordForm').onsubmit=changeOwnPassword;
  $('approvalFilter').onchange=renderRequests;$('approvalRefresh').onclick=loadRequests;
- $('approvalRows').onclick=e=>{const b=e.target.closest('[data-review]');if(b)reviewRequest(b.dataset.user,b.dataset.review)};document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('authMask').classList.contains('on'))closeModal('auth');else if($('formMask').classList.contains('on'))closeModal('form');else if($('importMask').classList.contains('on'))closeModal('import');else closeDrawer()}})}
+ $('approvalRows').onclick=e=>{const b=e.target.closest('[data-review]');if(b){reviewRequest(b.dataset.user,b.dataset.review);return}const reset=e.target.closest('[data-reset-user]');if(reset)resetEmployeeAccountPassword(reset.dataset.resetUser)};document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('authMask').classList.contains('on'))closeModal('auth');else if($('formMask').classList.contains('on'))closeModal('form');else if($('importMask').classList.contains('on'))closeModal('import');else closeDrawer()}})}
 async function start(){
  bind();setRole();showGate('login','请先登录；首次访问需要申请并等待管理员审核。');
  if(!configured){showApplicantStatus('error','没有找到有效的 Supabase 项目 URL 和 Publishable Key，请联系管理员。');return}
