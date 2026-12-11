@@ -208,7 +208,7 @@ async function createEmployeeAccount(event){
  let initialPassword='';
  if(manual){
   initialPassword=$('accountCustomPassword').value;
-  if(initialPassword.length<12||initialPassword.length>128||!/[A-Za-z]/.test(initialPassword)||!/\d/.test(initialPassword))return toast('密码需12至128位，且至少包含字母和数字',true);
+  if(!initialPassword)return toast('请填写登录密码',true);
   if(initialPassword!==$('accountCustomPasswordConfirm').value)return toast('两次输入的密码不一致',true);
  }
  button.disabled=true;button.textContent='正在保存账号…';
@@ -228,7 +228,7 @@ async function resetEmployeeAccountPassword(userId){
 async function changeOwnPassword(event){
  event.preventDefault();if(!cloud||!authUser)return;
  const p=$('newAccountPassword').value;
- if(p.length<12)return toast('新密码至少12位',true);
+ if(!p)return toast('请输入新密码',true);
  if(p!==$('confirmAccountPassword').value)return toast('两次输入的密码不一致',true);
  const b=$('passwordChangeSubmit');b.disabled=true;
  try{const {error}=await cloud.auth.updateUser({password:p});if(error)throw error;$('passwordForm').reset();closeModal('password');toast('登录密码已修改')}
