@@ -54,7 +54,7 @@ function showDrawer(id){const r=records.find(x=>x.id===id);if(!r)return;drawerId
 $('drawerInner').innerHTML=`<div class="drawer-cover" style="--c1:${colors[0]};--c2:${colors[1]}"><div><div class="eyebrow" style="color:#ffe0cb">XINHUO · CASE DETAILS</div><h2>${escapeHTML(r.name)}</h2></div><button class="close" data-action="close">×</button></div><div class="drawer-content"><div class="pill-row"><span class="pill hot">${escapeHTML(r.platform)}</span><span class="pill">${escapeHTML(r.industry)}</span><span class="pill">${escapeHTML(r.region||'未记录地区')}</span><span class="pill">${escapeHTML(r.audience)}</span></div><div class="feature-box"><div><span>${escapeHTML(metricLabel(r))}</span><strong>${escapeHTML(textMetric(r))}</strong></div><span>非实时数据</span></div><div class="feature-section"><h4>账号内容特点</h4><p class="${r.features?'':'muted'}">${escapeHTML(r.features||'尚未补充内容分析。')}</p></div><div class="feature-section"><h4>值得借鉴的地方</h4><p class="${r.lessons?'':'muted'}">${escapeHTML(r.lessons||'尚未补充运营观察。')}</p></div>${tags.length?`<div class="feature-section"><h4>关键词标签</h4><div class="pill-row">${tags.map(x=>`<span class="pill">${escapeHTML(x)}</span>`).join('')}</div></div>`:''}<div class="feature-section"><h4>原账号链接</h4><p class="case-url">${escapeHTML(url||'暂无有效链接')}</p></div><div class="drawer-actions">${url?`<a class="btn primary" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${svg('ext')} 打开原账号</a>`:''}${isAdmin?`<button class="btn" data-action="edit" data-id="${escapeHTML(r.id)}">${svg('layers')} 编辑案例</button>`:''}<button class="btn" data-action="favorite" data-id="${escapeHTML(r.id)}">${svg('heart')} ${favoriteIds.has(r.id)?'取消收藏':'收藏'}</button>${isAdmin?`<button class="btn danger" data-action="delete" data-id="${escapeHTML(r.id)}">${svg('trash')} 删除</button>`:''}</div></div>`;$('drawerMask').classList.add('on');$('drawer').classList.add('on');document.body.style.overflow='hidden'}
 function closeDrawer(){drawerId='';$('drawerMask').classList.remove('on');$('drawer').classList.remove('on');document.body.style.overflow=''}
 function openModal(id){$(id+'Mask').classList.add('on');document.body.style.overflow='hidden'}
-function closeModal(id){$(id+'Mask').classList.remove('on');document.body.style.overflow=''}
+function closeModal(id){$(id+'Mask').classList.remove('on');document.body.style.overflow='';if(id==='accessManage')clearShownAccountPassword()}
 function requireAdmin(){if(isAdmin&&connected&&accessGranted)return true;toast('仅已授权的管理员可以操作',true);return false}
 function openForm(id=''){if(!requireAdmin())return;const r=records.find(x=>x.id===id);closePlatformAdd();closeDrawer();refreshPlatformOptions(r?.platform||'Instagram');$('formTitle').textContent=r?'编辑案例':'新增案例';$('caseForm').reset();$('caseId').value=r?.id||'';for(const [control,key] of [['caseName','name'],['casePlatform','platform'],['caseIndustry','industry'],['caseRegion','region'],['caseAudience','audience'],['caseFollowers','followers'],['caseRating','rating'],['caseUrl','url'],['caseKeywords','keywords'],['caseFeatures','features'],['caseLessons','lessons']])$(control).value=r?.[key]??(control==='casePlatform'?'Instagram':control==='caseAudience'?'B2C':'');editingImage=r?.image||'';$('caseImage').value='';$('imageHint').textContent=editingImage?'已有封面图片，可重新上传替换。':'';toggleRating();openModal('form')}
 function toggleRating(){$('ratingField').style.display=$('casePlatform').value==='谷歌地图'?'block':'none'}
@@ -183,15 +183,41 @@ function showInitialPassword(result,title){
  $('accountResultPassword').value=result.initialPassword||'';
  $('accountCreatedResult').scrollIntoView({block:'nearest',behavior:'smooth'});
 }
+function syncAccountPasswordInputs(){
+ const manual=$('accountPasswordManual').checked;
+ $('accountPasswordField').hidden=!manual;
+ $('accountConfirmField').hidden=!manual;
+ for(const id of ['accountCustomPassword','accountCustomPasswordConfirm']){
+  $(id).required=manual;
+  if(!manual)$(id).value='';
+ }
+ const existing=$('accountCreateMode').value==='activate_existing';
+ $('accountCreateHint').textContent=existing
+  ?'仅适用于已注册并提交待审申请的员工；开通后覆盖该员工原登录密码。已撤销员工必须先重新申请，不能直接越过审批。'
+  :'新账号将直接授权；员工登录后可以自行修改密码。密码不存入案例表。';
+ $('accountCreateSubmit').textContent=existing?'开通已有账号并设置密码':'创建账号并直接授权';
+}
+function clearShownAccountPassword(){
+ $('accountResultPassword').value='';$('accountResultEmail').textContent='';$('accountCreatedResult').hidden=true;
+}
 async function createEmployeeAccount(event){
  event.preventDefault();if(!isAdmin)return;
- const button=$('accountCreateSubmit');button.disabled=true;button.textContent='正在创建…';
+ const button=$('accountCreateSubmit');
+ const action=$('accountCreateMode').value;
+ const manual=$('accountPasswordManual').checked;
+ let initialPassword='';
+ if(manual){
+  initialPassword=$('accountCustomPassword').value;
+  if(initialPassword.length<12||initialPassword.length>128||!/[A-Za-z]/.test(initialPassword)||!/\d/.test(initialPassword))return toast('密码需12至128位，且至少包含字母和数字',true);
+  if(initialPassword!==$('accountCustomPasswordConfirm').value)return toast('两次输入的密码不一致',true);
+ }
+ button.disabled=true;button.textContent='正在保存账号…';
  try{
-  const result=await runAdminAccountAction({action:'create',full_name:$('accountFullName').value.trim(),department:$('accountDepartment').value.trim(),email:$('accountEmail').value.trim()});
-  showInitialPassword(result,'已创建员工账号并长期授权');
-  $('accountCreateForm').reset();$('accountCreateForm').hidden=true;$('accountAddToggle').textContent='＋ 新增员工账号';
-  await loadRequests();toast('员工已开通，可直接登录，无需邮箱验证码');
- }catch(e){toast('创建账号失败：'+e.message,true)}finally{button.disabled=false;button.textContent='创建账号并直接授权'}
+  const result=await runAdminAccountAction({action,full_name:$('accountFullName').value.trim(),department:$('accountDepartment').value.trim(),email:$('accountEmail').value.trim(),password:manual?initialPassword:undefined});
+  clearShownAccountPassword();showInitialPassword(result,action==='activate_existing'?'已开通待审核员工账号并设置密码':'已创建员工账号并长期授权');
+  $('accountCreateForm').reset();$('accountCreateForm').hidden=true;$('accountAddToggle').textContent='＋ 新增员工账号';syncAccountPasswordInputs();
+  await loadRequests();toast('员工账号已授权，可直接使用设置的密码登录');
+ }catch(e){toast('开通账号失败：'+e.message,true)}finally{button.disabled=false;syncAccountPasswordInputs()}
 }
 async function resetEmployeeAccountPassword(userId){
  if(!isAdmin)return;const row=applications.find(x=>x.user_id===userId);if(!row||row.status!=='approved')return;
@@ -263,7 +289,7 @@ function bind(){ $('menuBtn').onclick=()=>{$('sidebar').classList.add('on');$('s
  $('gateLoginForm').onsubmit=gateLogin;$('gateRegisterForm').onsubmit=gateRegister;$('gateApplyForm').onsubmit=gateApply;
  $('gateStatusRetry').onclick=()=>stageApply(currentRequest);$('gateStatusLogin').onclick=()=>showGate('login');$('gateStatusLogout').onclick=signOutPortal;$('gateApplyLogout').onclick=signOutPortal;
  $('accessManageBtn').onclick=async()=>{if(!isAdmin)return;openModal('accessManage');await loadRequests()};
- $('accountAddToggle').onclick=()=>{$('accountCreateForm').hidden=!$('accountCreateForm').hidden;$('accountCreatedResult').hidden=true;$('accountAddToggle').textContent=$('accountCreateForm').hidden?'＋ 新增员工账号':'收起新增表单'};
+ $('accountAddToggle').onclick=()=>{$('accountCreateForm').hidden=!$('accountCreateForm').hidden;clearShownAccountPassword();$('accountAddToggle').textContent=$('accountCreateForm').hidden?'＋ 新增员工账号':'收起新增表单'};$('accountCreateMode').onchange=syncAccountPasswordInputs;$('accountPasswordManual').onchange=syncAccountPasswordInputs;$('accountPasswordAuto').onchange=syncAccountPasswordInputs;$('accountHidePassword').onclick=clearShownAccountPassword;
  $('accountCreateForm').onsubmit=createEmployeeAccount;
  $('accountCopyPassword').onclick=async()=>{const value=$('accountResultPassword').value;if(!value)return;try{await navigator.clipboard.writeText(value);toast('初始密码已复制，请私下发送给对应员工')}catch{ $('accountResultPassword').select();toast('请手动复制选中的密码',true)}};
  $('passwordChangeBtn').onclick=()=>{if(!authUser)return;openModal('password')};$('passwordForm').onsubmit=changeOwnPassword;
